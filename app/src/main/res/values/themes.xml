@@ -1,0 +1,21 @@
+<resources>
+    <style name="Theme.TubeSaver" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#080A0F</item>
+        <item name="android:statusBarColor">#080A0F</item>
+        <item name="android:navigationBarColor">#080A0F</item>
+    </style>
+
+    <!-- Translucent overlay theme so the quality picker slides up directly over YouTube -->
+    <style name="Theme.TubeSaver.ShareSheet" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.58</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+    </style>
+</resources>
