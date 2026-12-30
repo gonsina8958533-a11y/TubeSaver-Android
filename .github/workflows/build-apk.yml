@@ -1,0 +1,66 @@
+name: Build TubeSaver APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build Debug APKs (installable directly on Android)
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Prepare clean APK names
+        run: |
+          mkdir -p out-apks
+          for f in app/build/outputs/apk/debug/*.apk; do
+            echo "Found: $f"
+          done
+          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk out-apks/TubeSaver-arm64.apk 2>/dev/null || true
+          cp app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk out-apks/TubeSaver-armv7.apk 2>/dev/null || true
+          cp app/build/outputs/apk/debug/app-universal-debug.apk out-apks/TubeSaver-universal.apk 2>/dev/null || true
+          if [ -z "$(ls -A out-apks)" ]; then
+            cp app/build/outputs/apk/debug/*.apk out-apks/
+          fi
+          ls -lh out-apks/
+
+      - name: Upload TubeSaver APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TubeSaver-APKs
+          path: out-apks/*.apk
+          retention-days: 30
+
+      - name: Publish Direct Download Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.0' }}
+          name: "TubeSaver Android APK"
+          body: |
+            Direct installable Android APK for **TubeSaver** (open-source, MIT license).
+            - Most modern phones (64-bit): download **`TubeSaver-arm64.apk`**
+            - Older phones (32-bit) or if unsure: download **`TubeSaver-universal.apk`**
+          files: out-apks/*.apk
+          draft: false
+          prerelease: false
