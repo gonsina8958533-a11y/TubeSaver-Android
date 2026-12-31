@@ -112,7 +112,7 @@ fun QualityPickerSheetContent(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Video (MP4) or Audio (MP3 / M4A) · Auto-saves to Downloads",
+                        text = "Video (MP4 → Gallery) · Audio (MP3 → Music)",
                         color = TubeColors.TextMuted,
                         fontSize = 12.sp
                     )
