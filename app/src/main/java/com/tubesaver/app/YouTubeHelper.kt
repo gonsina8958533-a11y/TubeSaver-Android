@@ -1,9 +1,11 @@
 package com.tubesaver.app
 
 import android.net.Uri
-import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.util.Locale
 
 object YouTubeHelper {
@@ -22,7 +24,9 @@ object YouTubeHelper {
         RegexOption.IGNORE_CASE
     )
 
-    private val PRESET_HEIGHTS = listOf(2160, 1440, 1080, 720, 480, 360)
+    private val VIDEO_ID_REGEX = Regex(
+        """(?:v=|youtu\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})"""
+    )
 
     fun extractYouTubeUrl(rawText: String?): String? {
         if (rawText.isNullOrBlank()) return null
@@ -40,198 +44,154 @@ object YouTubeHelper {
         return if (host in ALLOWED_HOSTS) trimmed else null
     }
 
-    fun fetchVideoMetadata(url: String): VideoMetadata {
-        val request = YoutubeDLRequest(url).apply {
-            addOption("--dump-single-json")
-            addOption("--no-download")
-            addOption("--no-playlist")
-            addOption("--no-warnings")
-            addOption("--socket-timeout", "20")
-        }
-        val response = YoutubeDL.getInstance().execute(request)
-        val raw = response.out.trim()
-        if (raw.isEmpty()) {
-            throw IllegalStateException("Could not read video details. Please try again.")
-        }
+    fun extractVideoId(url: String): String? =
+        VIDEO_ID_REGEX.find(url)?.groupValues?.getOrNull(1)
 
-        val root = JSONObject(raw)
-        val info = if (root.optString("_type") == "playlist") {
-            val entries = root.optJSONArray("entries")
-            if (entries == null || entries.length() == 0) {
-                throw IllegalStateException("No downloadable video found in this link.")
-            }
-            entries.getJSONObject(0)
-        } else {
-            root
-        }
+    fun defaultThumbnail(url: String): String {
+        val id = extractVideoId(url) ?: return ""
+        return "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+    }
 
-        val title = info.optString("title", "Untitled Video")
-        val channel = info.optString("uploader")
-            .ifBlank { info.optString("channel") }
-            .ifBlank { "YouTube" }
-        val durationSec = info.optLong("duration", 0L)
-        val viewCount = info.optLong("view_count", 0L)
-        val thumbnailUrl = info.optString("thumbnail", "")
-        val isLive = info.optBoolean("is_live", false)
-        val pageUrl = info.optString("webpage_url").ifBlank { url }
+    /** Instant quality presets shown in 0ms without booting Python/yt-dlp! */
+    fun defaultQualityOptions(): List<QualityOption> = listOf(
+        QualityOption(
+            id = "2160",
+            kind = FormatKind.VIDEO,
+            tier = QualityTier.HIGH,
+            title = "Best · 4K Ultra HD",
+            badge = "2160p",
+            description = "Highest quality available (auto-falls back if lower)",
+            ext = "MP4"
+        ),
+        QualityOption(
+            id = "1080",
+            kind = FormatKind.VIDEO,
+            tier = QualityTier.HIGH,
+            title = "High · Full HD",
+            badge = "1080p",
+            description = "Crisp & clear — recommended",
+            ext = "MP4",
+            recommended = true
+        ),
+        QualityOption(
+            id = "720",
+            kind = FormatKind.VIDEO,
+            tier = QualityTier.STANDARD,
+            title = "Standard · HD",
+            badge = "720p",
+            description = "Balanced clarity & file size",
+            ext = "MP4"
+        ),
+        QualityOption(
+            id = "480",
+            kind = FormatKind.VIDEO,
+            tier = QualityTier.BASIC,
+            title = "Basic · SD",
+            badge = "480p",
+            description = "Smaller file, saves mobile data",
+            ext = "MP4"
+        ),
+        QualityOption(
+            id = "360",
+            kind = FormatKind.VIDEO,
+            tier = QualityTier.BASIC,
+            title = "Basic · Lite",
+            badge = "360p",
+            description = "Smallest file, fastest download",
+            ext = "MP4"
+        ),
+        QualityOption(
+            id = "audio_mp3_320",
+            kind = FormatKind.AUDIO,
+            tier = QualityTier.HIGH,
+            title = "High Quality MP3",
+            badge = "320 kbps",
+            description = "Best sound clarity",
+            ext = "MP3"
+        ),
+        QualityOption(
+            id = "audio_mp3_192",
+            kind = FormatKind.AUDIO,
+            tier = QualityTier.STANDARD,
+            title = "Standard MP3",
+            badge = "192 kbps",
+            description = "Balanced size & crisp audio",
+            ext = "MP3",
+            recommended = true
+        ),
+        QualityOption(
+            id = "audio_mp3_128",
+            kind = FormatKind.AUDIO,
+            tier = QualityTier.BASIC,
+            title = "Basic MP3",
+            badge = "128 kbps",
+            description = "Small file, fast download",
+            ext = "MP3"
+        ),
+        QualityOption(
+            id = "audio_m4a",
+            kind = FormatKind.AUDIO,
+            tier = QualityTier.STANDARD,
+            title = "Original M4A",
+            badge = "ORIG",
+            description = "Fastest — direct audio without converting",
+            ext = "M4A"
+        )
+    )
 
-        val options = buildQualityOptions(info, durationSec)
-
+    /** Instant placeholder metadata so Share sheet opens immediately in <100ms. */
+    fun instantMetadata(url: String, hintTitle: String? = null): VideoMetadata {
         return VideoMetadata(
-            url = pageUrl,
-            title = title,
-            channel = channel,
-            durationSec = durationSec,
-            viewCount = viewCount,
-            thumbnailUrl = thumbnailUrl,
-            isLive = isLive,
-            options = options
+            url = url,
+            title = hintTitle?.takeIf { it.isNotBlank() && !it.startsWith("http") }
+                ?: "YouTube Video",
+            channel = "YouTube",
+            durationSec = 0L,
+            viewCount = 0L,
+            thumbnailUrl = defaultThumbnail(url),
+            isLive = false,
+            options = defaultQualityOptions(),
+            isPreviewLoading = true
         )
     }
 
-    private fun buildQualityOptions(info: JSONObject, durationSec: Long): List<QualityOption> {
-        val formatsArr = info.optJSONArray("formats")
-        val availableHeights = mutableSetOf<Int>()
-        val bestVideoByHeight = mutableMapOf<Int, Long>()
-        val bestVideoHasAudio = mutableMapOf<Int, Boolean>()
-        var bestAudioBytes = 0L
-
-        if (formatsArr != null) {
-            for (i in 0 until formatsArr.length()) {
-                val f = formatsArr.optJSONObject(i) ?: continue
-                val vcodec = f.optString("vcodec", "none")
-                val acodec = f.optString("acodec", "none")
-                val size = maxOf(
-                    f.optLong("filesize", 0L),
-                    f.optLong("filesize_approx", 0L)
-                )
-                if (vcodec == "none" && acodec != "none") {
-                    if (size > bestAudioBytes) bestAudioBytes = size
-                } else if (vcodec != "none") {
-                    val h = f.optInt("height", 0)
-                    if (h > 0) {
-                        availableHeights.add(h)
-                        val cur = bestVideoByHeight[h] ?: 0L
-                        if (size >= cur) {
-                            bestVideoByHeight[h] = size
-                            bestVideoHasAudio[h] = acodec != "none"
-                        }
-                    }
-                }
+    /**
+     * Ultra-fast (~200-400ms) title, channel & thumbnail lookup using YouTube's
+     * public oEmbed endpoint — avoids booting Python just to show the Share sheet!
+     */
+    fun fetchQuickPreview(url: String): VideoMetadata {
+        val encoded = URLEncoder.encode(url, "UTF-8")
+        val endpoint = "https://www.youtube.com/oembed?url=$encoded&format=json"
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/json")
             }
-        }
-
-        val options = mutableListOf<QualityOption>()
-        val maxHeight = availableHeights.maxOrNull() ?: 0
-
-        val heightSpecs = mapOf(
-            2160 to Triple("Best · 4K Ultra HD", QualityTier.HIGH, "Sharpest possible quality"),
-            1440 to Triple("High · 2K QHD", QualityTier.HIGH, "Crisp detail, larger file"),
-            1080 to Triple("High · Full HD", QualityTier.HIGH, "Best balance for crisp video"),
-            720 to Triple("Standard · HD", QualityTier.STANDARD, "Good clarity, medium size"),
-            480 to Triple("Basic · SD", QualityTier.BASIC, "Smaller file, saves data"),
-            360 to Triple("Basic · Lite", QualityTier.BASIC, "Smallest file, fastest download")
-        )
-
-        val chosenHeights = PRESET_HEIGHTS.filter { target -> availableHeights.any { it >= target } }
-        for (h in chosenHeights) {
-            val matchHeight = if (bestVideoByHeight.containsKey(h)) h
-            else availableHeights.filter { it <= h }.maxOrNull() ?: h
-            val vBytes = bestVideoByHeight[matchHeight] ?: 0L
-            val hasAudio = bestVideoHasAudio[matchHeight] ?: false
-            val est = when {
-                vBytes <= 0L -> 0L
-                hasAudio -> vBytes
-                else -> vBytes + bestAudioBytes
+            if (conn.responseCode in 200..299) {
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(body)
+                VideoMetadata(
+                    url = url,
+                    title = json.optString("title").ifBlank { "YouTube Video" },
+                    channel = json.optString("author_name").ifBlank { "YouTube" },
+                    durationSec = 0L,
+                    viewCount = 0L,
+                    thumbnailUrl = json.optString("thumbnail_url").ifBlank { defaultThumbnail(url) },
+                    isLive = false,
+                    options = defaultQualityOptions(),
+                    isPreviewLoading = false
+                )
+            } else {
+                instantMetadata(url).copy(isPreviewLoading = false)
             }
-            val (title, tier, desc) = heightSpecs[h]
-                ?: Triple("${h}p MP4", QualityTier.STANDARD, "MP4 video stream")
-            options.add(
-                QualityOption(
-                    id = h.toString(),
-                    kind = FormatKind.VIDEO,
-                    tier = tier,
-                    title = title,
-                    badge = "${h}p",
-                    description = desc,
-                    ext = "MP4",
-                    estimatedBytes = est,
-                    recommended = h == 1080 || (h == 720 && maxHeight == 720)
-                )
-            )
+        } catch (_: Throwable) {
+            instantMetadata(url).copy(isPreviewLoading = false)
+        } finally {
+            conn?.disconnect()
         }
-
-        if (options.isEmpty()) {
-            options.add(
-                QualityOption(
-                    id = "best",
-                    kind = FormatKind.VIDEO,
-                    tier = QualityTier.HIGH,
-                    title = "Best Available",
-                    badge = "AUTO",
-                    description = "Automatic highest MP4 quality",
-                    ext = "MP4",
-                    recommended = true
-                )
-            )
-        } else if (options.none { it.recommended }) {
-            options[0] = options[0].copy(recommended = true)
-        }
-
-        fun mp3Estimate(kbps: Int): Long =
-            if (durationSec > 0L) durationSec * kbps * 1000L / 8L else 0L
-
-        options.add(
-            QualityOption(
-                id = "audio_mp3_320",
-                kind = FormatKind.AUDIO,
-                tier = QualityTier.HIGH,
-                title = "High Quality MP3",
-                badge = "320 kbps",
-                description = "Best sound clarity",
-                ext = "MP3",
-                estimatedBytes = mp3Estimate(320)
-            )
-        )
-        options.add(
-            QualityOption(
-                id = "audio_mp3_192",
-                kind = FormatKind.AUDIO,
-                tier = QualityTier.STANDARD,
-                title = "Standard MP3",
-                badge = "192 kbps",
-                description = "Balanced size & crisp audio",
-                ext = "MP3",
-                estimatedBytes = mp3Estimate(192),
-                recommended = true
-            )
-        )
-        options.add(
-            QualityOption(
-                id = "audio_mp3_128",
-                kind = FormatKind.AUDIO,
-                tier = QualityTier.BASIC,
-                title = "Basic MP3",
-                badge = "128 kbps",
-                description = "Small file, fast download",
-                ext = "MP3",
-                estimatedBytes = mp3Estimate(128)
-            )
-        )
-        options.add(
-            QualityOption(
-                id = "audio_m4a",
-                kind = FormatKind.AUDIO,
-                tier = QualityTier.STANDARD,
-                title = "Original M4A",
-                badge = "ORIG",
-                description = "Direct audio without re-encoding",
-                ext = "M4A",
-                estimatedBytes = bestAudioBytes
-            )
-        )
-
-        return options
     }
 
     fun formatLabel(qualityId: String): String = when (qualityId) {
@@ -247,6 +207,9 @@ object YouTubeHelper {
         "audio_m4a" -> "M4A Original Audio"
         else -> "Best Available MP4"
     }
+
+    fun isAudioQuality(qualityId: String): Boolean =
+        qualityId.startsWith("audio_")
 
     fun applyFormatOptions(request: YoutubeDLRequest, qualityId: String) {
         when (qualityId) {
@@ -272,16 +235,23 @@ object YouTubeHelper {
                 request.addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
             }
             "2160", "1440", "1080", "720", "480", "360" -> {
+                // Prefer H.264/MP4 + M4A for 100% playback compatibility in Android Photos/Gallery.
                 request.addOption(
                     "-f",
-                    "bestvideo[height<=$qualityId][ext=mp4]+bestaudio[ext=m4a]/" +
+                    "bestvideo[height<=$qualityId][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/" +
+                        "bestvideo[height<=$qualityId][ext=mp4]+bestaudio[ext=m4a]/" +
                         "bestvideo[height<=$qualityId]+bestaudio/" +
                         "best[height<=$qualityId][ext=mp4]/best[height<=$qualityId]/best"
                 )
                 request.addOption("--merge-output-format", "mp4")
             }
             else -> {
-                request.addOption("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best")
+                request.addOption(
+                    "-f",
+                    "bestvideo[vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/" +
+                        "bestvideo[ext=mp4]+bestaudio[ext=m4a]/" +
+                        "bestvideo+bestaudio/best"
+                )
                 request.addOption("--merge-output-format", "mp4")
             }
         }
@@ -297,15 +267,19 @@ object YouTubeHelper {
                 "This video is members-only and is not supported."
             "age-restricted" in low || "confirm your age" in low ->
                 "This video is age-restricted and requires signing in."
+            "sign in to confirm" in low && "bot" in low ->
+                "YouTube temporarily blocked this request. Tap Update and try again."
             "not available in your country" in low ->
                 "This video is not available in your region."
             "unavailable" in low || "removed" in low ->
                 "This video is unavailable or has been removed."
             "is live" in low || "live event" in low ->
                 "Active live streams cannot be downloaded while live."
+            "permission denied" in low ->
+                "Storage permission issue while saving file."
             "timed out" in low || "network" in low || "unable to resolve" in low ->
                 "Network error. Please check your internet connection."
-            else -> msg.replace(Regex("""\x1B\[[0-9;]*m"""), "").take(200)
+            else -> msg.replace(Regex("""\x1B\[[0-9;]*m"""), "").trim().take(200)
         }
     }
 
@@ -332,15 +306,5 @@ object YouTubeHelper {
         val s = seconds % 60
         return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
         else String.format(Locale.US, "%d:%02d", m, s)
-    }
-
-    fun formatViews(count: Long): String {
-        if (count <= 0L) return ""
-        return when {
-            count >= 1_000_000_000L -> String.format(Locale.US, "%.1fB views", count / 1e9)
-            count >= 1_000_000L -> String.format(Locale.US, "%.1fM views", count / 1e6)
-            count >= 1_000L -> String.format(Locale.US, "%.1fK views", count / 1e3)
-            else -> "$count views"
-        }
     }
 }
