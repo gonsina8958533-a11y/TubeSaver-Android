@@ -3,6 +3,7 @@ package com.tubesaver.app
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
@@ -22,27 +23,21 @@ class TubeSaverApp : Application() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        initEngineAsync()
+        warmUpInBackground()
     }
 
-    private fun initEngineAsync() {
+    private fun warmUpInBackground() {
         appScope.launch {
-            try {
-                YoutubeDL.getInstance().init(this@TubeSaverApp)
-                FFmpeg.getInstance().init(this@TubeSaverApp)
-                _engineReady.value = true
-                _engineError.value = null
-            } catch (t: Throwable) {
-                Log.e("TubeSaverApp", "Engine init failed", t)
-                _engineReady.value = false
-                _engineError.value = t.message ?: "Failed to initialize download engine."
+            val ok = ensureEngineReady(this@TubeSaverApp)
+            if (ok) {
+                autoUpdateYtDlpIfDue(this@TubeSaverApp)
             }
         }
     }
 
     fun retryInit() {
         if (!_engineReady.value) {
-            initEngineAsync()
+            warmUpInBackground()
         }
     }
 
@@ -63,11 +58,54 @@ class TubeSaverApp : Application() {
 
     companion object {
         const val CHANNEL_DOWNLOADS = "tubesaver_downloads"
+        private const val PREFS_NAME = "tubesaver_prefs"
+        private const val KEY_LAST_YTDLP_UPDATE = "last_ytdlp_update_ms"
+        private const val UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L
+
+        private val initLock = Any()
+        @Volatile
+        private var initialized = false
 
         private val _engineReady = MutableStateFlow(false)
         val engineReady: StateFlow<Boolean> = _engineReady.asStateFlow()
 
         private val _engineError = MutableStateFlow<String?>(null)
         val engineError: StateFlow<String?> = _engineError.asStateFlow()
+
+        /** Thread-safe one-time engine initialization shared by App and Service. */
+        fun ensureEngineReady(context: Context): Boolean {
+            if (initialized) return true
+            synchronized(initLock) {
+                if (initialized) return true
+                return try {
+                    val appCtx = context.applicationContext
+                    YoutubeDL.getInstance().init(appCtx)
+                    FFmpeg.getInstance().init(appCtx)
+                    initialized = true
+                    _engineReady.value = true
+                    _engineError.value = null
+                    true
+                } catch (t: Throwable) {
+                    Log.e("TubeSaverApp", "Engine init failed", t)
+                    _engineReady.value = false
+                    _engineError.value = t.message ?: "Failed to initialize download engine."
+                    false
+                }
+            }
+        }
+
+        /** Quietly keeps yt-dlp fresh once per day without delaying the UI. */
+        fun autoUpdateYtDlpIfDue(context: Context) {
+            try {
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val last = prefs.getLong(KEY_LAST_YTDLP_UPDATE, 0L)
+                val now = System.currentTimeMillis()
+                if (now - last < UPDATE_INTERVAL_MS) return
+                YoutubeDL.getInstance().updateYoutubeDL(context.applicationContext)
+                prefs.edit().putLong(KEY_LAST_YTDLP_UPDATE, now).apply()
+            } catch (t: Throwable) {
+                Log.w("TubeSaverApp", "Auto-update skipped: ${t.message}")
+            }
+        }
     }
 }
