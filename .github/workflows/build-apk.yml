@@ -55,10 +55,14 @@ jobs:
       - name: Publish Direct Download Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.0' }}
-          name: "TubeSaver Android APK"
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.1.0' }}
+          name: "TubeSaver Android APK v1.1.0"
           body: |
-            Direct installable Android APK for **TubeSaver** (open-source, MIT license).
+            **v1.1.0 — Huge Speed & Android Gallery/Music Save Fix!**
+            - Fixed Android 10–15 Scoped Storage saving via MediaStore: videos now save straight to **Gallery / Photos (`Movies/TubeSaver`)** and MP3/M4A songs save straight to **Music (`Music/TubeSaver`)** with zero warnings.
+            - Instant (<0.5s) Share sheet bottom popup using fast YouTube oEmbed preview (no waiting for Python to boot!).
+            - Auto-updates `yt-dlp` once per day in the background so YouTube downloads stay fresh.
+            - Added one-tap **Play** button on saved items and tap-to-open completion notifications.
             - Most modern phones (64-bit): download **`TubeSaver-arm64.apk`**
             - Older phones (32-bit) or if unsure: download **`TubeSaver-universal.apk`**
           files: out-apks/*.apk
