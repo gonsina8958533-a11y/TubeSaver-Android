@@ -28,7 +28,8 @@ data class VideoMetadata(
     val viewCount: Long,
     val thumbnailUrl: String,
     val isLive: Boolean,
-    val options: List<QualityOption>
+    val options: List<QualityOption>,
+    val isPreviewLoading: Boolean = false
 )
 
 enum class DownloadStatus {
@@ -53,6 +54,8 @@ data class DownloadJob(
     val etaSeconds: Long = -1L,
     val statusLine: String = "Queued…",
     val savedFilePath: String? = null,
+    val savedContentUri: String? = null,
+    val savedMimeType: String? = null,
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
