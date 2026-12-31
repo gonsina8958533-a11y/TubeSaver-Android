@@ -3,7 +3,9 @@ package com.tubesaver.app
 import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -140,25 +142,16 @@ private fun TubeSaverMainScreen() {
             errorMsg = "Please enter a valid YouTube link (youtube.com or youtu.be)."
             return
         }
-        if (!engineReady) {
-            errorMsg = "Download engine is still starting. Try again in a moment."
-            (context.applicationContext as? TubeSaverApp)?.retryInit()
-            return
-        }
         urlInput = valid
         errorMsg = null
+        // Show picker INSTANTLY with clickable MP4/MP3 options — no waiting for Python!
+        fetchedVideo = YouTubeHelper.instantMetadata(valid)
+        showPickerSheet = true
         isFetching = true
         scope.launch {
             try {
-                val info = withContext(Dispatchers.IO) { YouTubeHelper.fetchVideoMetadata(valid) }
-                if (info.isLive) {
-                    errorMsg = "Active live streams cannot be downloaded while live."
-                } else {
-                    fetchedVideo = info
-                    showPickerSheet = true
-                }
-            } catch (t: Throwable) {
-                errorMsg = YouTubeHelper.friendlyError(t)
+                val quick = withContext(Dispatchers.IO) { YouTubeHelper.fetchQuickPreview(valid) }
+                fetchedVideo = quick
             } finally {
                 isFetching = false
             }
@@ -295,7 +288,7 @@ private fun TubeSaverMainScreen() {
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Tap Share in YouTube → choose TubeSaver → pick MP4 or MP3 in the popup sheet. It saves straight to Downloads/TubeSaver.",
+                            text = "Tap Share in YouTube → choose TubeSaver → pick MP4 or MP3 instantly. Videos save to Gallery (Movies/TubeSaver) & songs to Music/TubeSaver.",
                             color = TubeColors.TextMuted,
                             fontSize = 12.5.sp,
                             lineHeight = 18.sp
@@ -502,7 +495,7 @@ private fun TubeSaverMainScreen() {
                         }
                     }
                     Text(
-                        text = "Downloads/TubeSaver",
+                        text = "Gallery & Music",
                         color = TubeColors.TextDim,
                         fontSize = 11.5.sp
                     )
@@ -693,12 +686,42 @@ private fun DownloadJobCard(
                     Text("Cancel", color = Color(0xFFFCA5A5), fontSize = 11.sp)
                 }
             } else {
-                IconButton(onClick = onRemove) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Remove",
-                        tint = TubeColors.TextDim
-                    )
+                val ctx = LocalContext.current
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (job.status == DownloadStatus.COMPLETED && !job.savedContentUri.isNullOrBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(
+                                            Uri.parse(job.savedContentUri),
+                                            job.savedMimeType ?: "*/*"
+                                        )
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    ctx.startActivity(viewIntent)
+                                } catch (_: Throwable) {
+                                    Toast.makeText(
+                                        ctx,
+                                        "No app found to open this file.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            border = BorderStroke(1.dp, TubeColors.Success.copy(alpha = 0.55f)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(9.dp)
+                        ) {
+                            Text("Play", color = Color(0xFF86EFAC), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    IconButton(onClick = onRemove) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Remove",
+                            tint = TubeColors.TextDim
+                        )
+                    }
                 }
             }
         }
